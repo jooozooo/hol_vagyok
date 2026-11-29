@@ -1,0 +1,204 @@
+// Engedélyek
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Pontos (GPS) és hozzávetőleges helymeghatározás -->
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"
+/>
+<application
+... >
+...
+</application>
+</manifest>
+
+
+
+//Függőségek
+dependencies {
+// A meglévő Compose függőségek mellett:
+implementation("com.google.android.gms:play-services-location:21.3.0")
+}
+
+
+
+// MainActivity.kt
+package com.example.holvagyok
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.*
+class MainActivity : ComponentActivity() {
+override fun onCreate(savedInstanceState: Bundle?) {
+super.onCreate(savedInstanceState)
+setContent {
+MaterialTheme {
+Surface(
+modifier = Modifier.fillMaxSize(),
+color = MaterialTheme.colorScheme.background
+) {
+LocationScreen()
+}
+}
+}
+}
+}
+@Composable
+fun LocationScreen() {
+val context = LocalContext.current
+val fusedLocationClient = remember {
+LocationServices.getFusedLocationProviderClient(context)
+}
+var latitude by remember { mutableStateOf<Double?>(null) }
+var longitude by remember { mutableStateOf<Double?>(null) }
+var accuracy by remember { mutableStateOf<Float?>(null) }
+var statusText by remember { mutableStateOf("Engedély ellenőrzése...") }
+var hasPermission by remember {
+mutableStateOf(
+ContextCompat.checkSelfPermission(
+context,
+Manifest.permission.ACCESS_FINE_LOCATION
+) == PackageManager.PERMISSION_GRANTED ||
+ContextCompat.checkSelfPermission(
+context,
+Manifest.permission.ACCESS_COARSE_LOCATION
+) == PackageManager.PERMISSION_GRANTED
+)
+}
+val permissionLauncher = rememberLauncherForActivityResult(
+contract = ActivityResultContracts.RequestMultiplePermissions()
+) { permissions ->
+val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+hasPermission = granted
+if (!granted) {
+statusText = "A koordináták megjelenítéséhez helymeghatározási engedély
+szükséges."
+}
+}
+// Indításkor automatikusan elkéri az engedélyt, ha még nincs meg
+LaunchedEkect(Unit) {
+if (!hasPermission) {
+permissionLauncher.launch(
+arrayOf(
+Manifest.permission.ACCESS_FINE_LOCATION,
+Manifest.permission.ACCESS_COARSE_LOCATION
+)
+)
+}
+}
+// Ha megvan az engedély, elindítja a koordináták lekérését és frissítését
+DisposableEkect(hasPermission) {
+if (!hasPermission) {
+return@DisposableEkect onDispose {}
+}
+statusText = "GPS jel keresése..."
+val locationRequest = LocationRequest.Builder(
+Priority.PRIORITY_HIGH_ACCURACY,
+3000L // frissítés 3 másodpercenként
+).setMinUpdateIntervalMillis(1500L).build()
+val locationCallback = object : LocationCallback() {
+override fun onLocationResult(result: LocationResult) {
+val loc = result.lastLocation ?: return
+latitude = loc.latitude
+longitude = loc.longitude
+accuracy = loc.accuracy
+statusText = "Aktuális pozíció"
+}
+}
+@SuppressLint("MissingPermission")
+fun startUpdates() {
+// Gyors első érték, ha van eltárolt utolsó helyzet
+fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+if (loc != null && latitude == null) {
+latitude = loc.latitude
+longitude = loc.longitude
+accuracy = loc.accuracy
+statusText = "Utolsó ismert pozíció (frissítés folyamatban...)"
+}
+}
+fusedLocationClient.requestLocationUpdates(
+locationRequest,
+locationCallback,
+Looper.getMainLooper()
+)
+}
+startUpdates()
+onDispose {
+fusedLocationClient.removeLocationUpdates(locationCallback)
+}
+}
+// Felhasználói felület
+Column(
+modifier = Modifier
+.fillMaxSize()
+.padding(24.dp),
+verticalArrangement = Arrangement.Center,
+horizontalAlignment = Alignment.CenterHorizontally
+) {
+Text(
+text = statusText,
+style = MaterialTheme.typography.titleMedium,
+color = MaterialTheme.colorScheme.secondary
+)
+Spacer(modifier = Modifier.height(24.dp))
+if (latitude != null && longitude != null) {
+Card(
+modifier = Modifier.fillMaxWidth(),
+elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+) {
+Column(
+modifier = Modifier.padding(20.dp),
+verticalArrangement = Arrangement.spacedBy(12.dp)
+) {
+Text(
+text = "Szélesség (Lat): ${"%.6f".format(latitude)}",
+fontSize = 20.sp,
+fontWeight = FontWeight.Bold
+)
+Text(
+text = "Hosszúság (Lon): ${"%.6f".format(longitude)}",
+fontSize = 20.sp,
+fontWeight = FontWeight.Bold
+)
+accuracy?.let {
+Text(
+text = "Pontosság: ±${it.toInt()} méter",
+style = MaterialTheme.typography.bodyMedium
+)
+}
+}
+}
+} else if (!hasPermission) {
+Spacer(modifier = Modifier.height(16.dp))
+Button(
+onClick = {
+permissionLauncher.launch(
+arrayOf(
+Manifest.permission.ACCESS_FINE_LOCATION,
+Manifest.permission.ACCESS_COARSE_LOCATION
+)
+)
+}
+) {
+Text("Engedély megadása")
+}
+} else {
+CircularProgressIndicator()
+}
+}
+}
